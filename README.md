@@ -45,7 +45,7 @@ assert info.ticket not in storage
   for the ticket, or if the ticket is malformed: it can come from a URL.
 
 A file that is given to `store` is not closed. If reading it fails, nothing is
-kept.
+kept. A file can be found once it is complete, not while it is written.
 
 ## The metadata
 
@@ -57,6 +57,14 @@ info = storage.store([b"some ", b"data"], metadata={"filename": "a.txt"})
 assert info.namespace == "invoices"
 assert list(info.checksums) == ["sha256"]
 assert info.metadata == {"filename": "a.txt"}
+```
+
+The checksum is a SHA-256 by default. The other algorithms of `hashlib` are
+chosen by name, except `shake_128` and `shake_256`:
+
+```python
+storage = BushyStorage("invoices", Path("uploads"), algorithm="blake2b")
+assert list(storage.store([b"some data"]).checksums) == ["blake2b"]
 ```
 
 **Only the data is stored**, unless the storage has `infos`: anything that is
@@ -90,12 +98,31 @@ uploads/infos/invoices/7583/92ce/8e80-4b9e-9bd0-3bb9bb400611
   a string, in the ISO 8601 format, and a tuple as a list.
 - The names of the files are often personal data: they can be read there.
 
-The checksum is a SHA-256 by default. The other algorithms of `hashlib` are
-chosen by name, except `shake_128` and `shake_256`:
+### Listing the files
+
+A storage iterates over the tickets of its namespace, in any order. So do its
+`JSONInfos`:
 
 ```python
-storage = BushyStorage("invoices", Path("uploads"), algorithm="blake2b")
-assert list(storage.store([b"some data"]).checksums) == ["blake2b"]
+assert info.ticket in list(storage)
+
+names = []
+for ticket in storage.infos:
+    try:
+        names.append(storage.info(ticket).metadata["filename"])
+    except FileNotFoundError:
+        pass  # Deleted in the meantime.
+assert names == ["a.txt"]
+```
+
+This reads a JSON file for each ticket, which is fine for some hundreds of them.
+To sort or search more files, [keep the information in a
+database](https://github.com/WolfSGI/ticketed_filestore/blob/main/docs/database.md).
+
+The files without information, or the opposite, are found by comparing both:
+
+```python
+assert set(storage) == set(storage.infos)
 ```
 
 ## The storages
@@ -181,10 +208,10 @@ assert b"".join(storage.stream(ticket)) == b"first"
 ## Writing a storage
 
 For other tickets or another layout on the disk, inherit from
-`ticketed_filestore.fs.FilesystemStorage`, and define `new_ticket` and
-`to_uri`. **`to_uri` must refuse the tickets that lead outside the directory**,
+`ticketed_filestore.fs.FilesystemStorage`, and define `new_ticket`, `to_uri` and
+`__iter__`, that finds the tickets from the paths. **`to_uri` must refuse the tickets that lead outside the directory**,
 like `../name`, with a `FileNotFoundError`.
 
 To store the files elsewhere, inherit from `ticketed_filestore.meta.Storage`,
-and define `write`, `open`, `remove` and `__contains__`. The other methods are
-written with them.
+and define `write`, `open`, `remove`, `__contains__` and `__iter__`. The other
+methods are written with them.

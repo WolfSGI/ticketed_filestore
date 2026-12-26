@@ -38,6 +38,7 @@ test = [
     "obstore >= 0.12",
     "orjson",
     "pytest",
+    "sqlmodel",
 ]
 
 [tool.setuptools.packages.find]

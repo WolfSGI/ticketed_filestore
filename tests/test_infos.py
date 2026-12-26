@@ -36,6 +36,7 @@ def storage(request, tmp_path):
 def test_infos(storage):
     info = storage.store([b'data'], metadata=METADATA)
     assert storage.info(info.ticket) == info
+    assert list(storage) == list(storage.infos) == [info.ticket]
     storage.delete(info.ticket)
     assert info.ticket not in storage
     assert info.ticket not in storage.infos

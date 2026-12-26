@@ -1,5 +1,5 @@
 import orjson
-from typing import Any
+from typing import Any, Iterator
 from .meta import Storage
 
 
@@ -17,11 +17,13 @@ class JSONInfos:
         self.storage.store([content], ticket)
 
     def __getitem__(self, ticket: str) -> dict[str, Any]:
-        with self.storage.open(ticket) as file:
-            return orjson.loads(file.read())
+        return orjson.loads(b''.join(self.storage.stream(ticket)))
 
     def __delitem__(self, ticket: str) -> None:
         self.storage.delete(ticket)
 
     def __contains__(self, ticket: str) -> bool:
         return ticket in self.storage
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.storage)

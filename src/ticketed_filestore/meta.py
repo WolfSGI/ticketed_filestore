@@ -86,6 +86,12 @@ class Storage(ABC):
         """Tells if there is a file for the ticket.
         """
 
+    @abstractmethod
+    def __iter__(self) -> Iterator[str]:
+        """Iterates over the tickets of the namespace, in any order.
+        A file that is being written is not there yet.
+        """
+
     def new_ticket(self) -> str:
         """Generates a new and unique ticket.
         """

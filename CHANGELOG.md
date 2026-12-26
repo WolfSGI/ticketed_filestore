@@ -13,5 +13,6 @@ First release:
   files with `JSONInfos` and the extra `json`. `info` gives it again. Without
   `infos`, keeping it is up to the application.
 - `open` returns a file, `stream` an iterator.
+- A storage iterates over its tickets.
 - `delete` and `in` work from the ticket too. On the disk and in a bucket, only
   the UUIDs are accepted.

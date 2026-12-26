@@ -260,3 +260,77 @@ def test_s3_reads_only_what_is_asked(monkeypatch):
 def test_invalid_namespace(make, name):
     with pytest.raises(ValueError):
         make(name)
+
+
+def test_iteration(storage):
+    assert list(storage) == []
+    tickets = {storage.store([b'data']).ticket for _ in range(20)}
+    assert sorted(storage) == sorted(tickets)
+    storage.delete(tickets.pop())
+    assert set(storage) == tickets
+
+
+def test_deletion_during_the_iteration(storage):
+    for _ in range(20):
+        storage.store([b'data'])
+    for ticket in storage:
+        storage.delete(ticket)
+    assert list(storage) == []
+
+
+def test_file_being_written(storage):
+    """It has no ticket yet, and the ticket can't be taken."""
+    def blocks():
+        yield b'some '
+        assert TICKET not in storage
+        assert list(storage) == []
+        with pytest.raises(FileNotFoundError):
+            storage.open(TICKET)
+        yield b'data'
+
+    storage.store(blocks(), ticket=TICKET)
+    assert list(storage) == [TICKET]
+    assert read(storage, TICKET) == b'some data'
+
+
+@pytest.mark.parametrize('storage', ['flat', 'bushy'], indirect=True)
+def test_simultaneous_writes(storage):
+    def blocks():
+        yield b'first'
+        with pytest.raises(FileExistsError):
+            storage.store([b'second'], ticket=TICKET)
+
+    storage.store(blocks(), ticket=TICKET)
+    assert read(storage, TICKET) == b'first'
+
+
+@pytest.mark.parametrize('storage', ['flat', 'bushy'], indirect=True)
+def test_foreign_files(storage):
+    ticket = storage.store([b'data']).ticket
+    path = storage.to_uri(ticket)
+    folders = [path.parent, *path.parent.parents]
+    for folder in folders[:folders.index(storage.root) + 1]:
+        (folder / '.DS_Store').write_bytes(b'')
+        (folder / f'{TICKET}.part').write_bytes(b'')  # A killed process.
+    assert list(storage) == [ticket]
+
+
+def test_foreign_objects():
+    bucket = MemoryStore()
+    storage = S3Storage('test', bucket)
+    ticket = storage.store([b'data']).ticket
+    # A namespace can start like another one.
+    S3Storage('test2', bucket).store([b'data'])
+    for name in ('test/readme.txt', f'test/a/{TICKET}', TICKET):
+        bucket.put(name, b'')
+    assert list(storage) == [ticket]
+
+
+def test_copy(storage):
+    """From a storage of the same kind."""
+    content = os.urandom(200_000)
+    first = storage.store([content]).ticket
+    second = storage.store(storage.stream(first)).ticket
+    with storage.open(second) as file:
+        third = storage.store(file).ticket
+    assert read(storage, third) == content

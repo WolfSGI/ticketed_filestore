@@ -1,7 +1,7 @@
 from abc import abstractmethod
 from typing import BinaryIO, Iterator
 from pathlib import Path
-from .meta import Storage, check_ticket
+from .meta import UUID, Storage, check_ticket
 
 
 class FilesystemStorage(Storage):
@@ -22,13 +22,18 @@ class FilesystemStorage(Storage):
     def write(self, ticket: str, blocks: Iterator[bytes]) -> None:
         path = self.to_uri(ticket)
         path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        # 'x' refuses a ticket that is already used.
-        target = path.open('xb')
+        # The file has its name once it is complete. Until then, 'x' refuses
+        # another one with the same ticket.
+        part = path.with_name(f'{path.name}.part')
+        target = part.open('xb')
         try:
             with target:
+                if path.exists():
+                    raise FileExistsError(f'File {ticket} already exists.')
                 target.writelines(blocks)
+            part.rename(path)
         except BaseException:
-            path.unlink()  # a truncated file must not stay.
+            part.unlink()
             raise
 
     def open(self, ticket: str) -> BinaryIO:
@@ -50,6 +55,11 @@ class FlatStorage(FilesystemStorage):
         check_ticket(ticket)
         return self.root / self.namespace / ticket
 
+    def __iter__(self) -> Iterator[str]:
+        for path in (self.root / self.namespace).glob('*'):
+            if UUID.fullmatch(path.name):
+                yield path.name
+
 
 class BushyStorage(FilesystemStorage):
 
@@ -59,3 +69,10 @@ class BushyStorage(FilesystemStorage):
             self.root / self.namespace
             / ticket[0:4] / ticket[4:8] / ticket[9:]
         )
+
+    def __iter__(self) -> Iterator[str]:
+        for path in (self.root / self.namespace).glob('*/*/*'):
+            first, second, end = path.parts[-3:]
+            ticket = f'{first}{second}-{end}'
+            if UUID.fullmatch(ticket):
+                yield ticket

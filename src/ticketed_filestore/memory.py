@@ -27,3 +27,6 @@ class MemoryStorage(Storage):
 
     def __contains__(self, ticket: str) -> bool:
         return ticket in self._store
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(list(self._store))

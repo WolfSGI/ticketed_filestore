@@ -2,7 +2,7 @@ import io
 import obstore
 from obstore.store import ObjectStore
 from typing import BinaryIO, Iterator
-from .meta import Storage, check_ticket
+from .meta import UUID, Storage, check_ticket
 
 
 class S3File(io.RawIOBase):
@@ -74,7 +74,11 @@ class S3Storage(Storage):
         # memory, and some servers ignore it and overwrite the file.
         if ticket in self:
             raise FileExistsError(f'File {ticket} already exists.')
-        obstore.put(self.bucket, uri, blocks)
+        # Not `put`, that refuses blocks read by obstore, from another bucket.
+        # After an error, the writer cancels what was sent.
+        with obstore.open_writer(self.bucket, uri) as target:
+            for block in blocks:
+                target.write(block)
 
     def open(self, ticket: str) -> BinaryIO:
         return io.BufferedReader(
@@ -98,3 +102,11 @@ class S3Storage(Storage):
         except FileNotFoundError:
             return False
         return True
+
+    def __iter__(self) -> Iterator[str]:
+        prefix = f'{self.namespace}/'
+        for objects in obstore.list(self.bucket, prefix):
+            for item in objects:
+                ticket = item['path'].removeprefix(prefix)
+                if UUID.fullmatch(ticket):
+                    yield ticket
