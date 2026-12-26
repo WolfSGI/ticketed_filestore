@@ -1,21 +1,39 @@
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools >= 77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "ticketed_filestore"
 version = "0.1"
+description = "Store files under a ticket, on the disk, in memory or on S3"
+readme = "README.md"
+license = "MIT"
 authors = [
     {name = "Souheil Chelfouh", email = "trollfot@gmail.com"},
 ]
 requires-python = ">=3.11"
-classifiers = ["License :: OSI Approved :: MIT License"]
-dependencies = [
+classifiers = [
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 
+[project.urls]
+Repository = "https://github.com/WolfSGI/ticketed_filestore"
+Changelog = "https://github.com/WolfSGI/ticketed_filestore/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
+s3 = [
+    "obstore >= 0.12",
+]
 test = [
-  "pytest",
+    "obstore >= 0.12",
+    "pytest",
 ]
 
 [tool.setuptools.packages.find]

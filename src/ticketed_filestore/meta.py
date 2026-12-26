@@ -1,55 +1,128 @@
 import enum
 import hashlib
+import re
+import uuid
 from abc import ABC, abstractmethod
-from pathlib import Path
-from typing import TypedDict, BinaryIO, Iterable, Iterator, NamedTuple
+from typing import Any, BinaryIO, Iterable, Iterator, Mapping, NamedTuple
 
 
 ChecksumAlgorithm = enum.Enum(
     'Algorithm', {
         name: getattr(hashlib, name)
         for name in hashlib.algorithms_guaranteed
+        if not name.startswith('shake_')  # their digest has no fixed length.
     }
 )
 
+UUID = re.compile(
+    "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
 
-class FileMetadata(TypedDict):
-    size: int
-    namespace: str
-    checksums: dict[str, str]
+
+def check_ticket(ticket: str) -> None:
+    """Refuses what is not a UUID: a ticket becomes a path, and may come from
+    a visitor. As nothing can be stored under it, it is an unknown ticket.
+    """
+    if not UUID.fullmatch(ticket):
+        raise FileNotFoundError('Invalid ticket format.')
 
 
 class FileInfo(NamedTuple):
     ticket: str
-    metadata: FileMetadata
+    namespace: str
+    size: int
+    checksums: dict[str, str]
+    metadata: dict[str, Any]
 
 
 class Storage(ABC):
+    """Files, that are found back by their ticket.
+
+    The namespace keeps apart the files of several storages, that are in the
+    same place.
+    """
+
     namespace: str
+    checksum_algorithm: ChecksumAlgorithm
+
+    def __init__(self, namespace: str, algorithm: str = 'sha256'):
+        self.namespace = namespace
+        try:
+            self.checksum_algorithm = ChecksumAlgorithm[algorithm]
+        except KeyError:
+            raise LookupError(f'Unknown algorithm: `{algorithm}`.')
 
     @abstractmethod
-    def new_ticket(self) -> str:
-        """Generate a new and unique ticket in the context of this storage.
+    def write(self, ticket: str, blocks: Iterator[bytes]) -> None:
+        """Writes a new file.
+        If the ticket is already used, a FileExistsError is raised.
+        If the iterator raises an error, nothing is kept.
         """
 
     @abstractmethod
+    def open(self, ticket: str) -> BinaryIO:
+        """Opens a file, to read it from any position. The caller closes it.
+        If the ticket is unknown, a FileNotFoundError is raised.
+        """
+
+    @abstractmethod
+    def delete(self, ticket: str) -> None:
+        """Deletes a file.
+        If the ticket is unknown, a FileNotFoundError is raised.
+        """
+
+    @abstractmethod
+    def __contains__(self, ticket: str) -> bool:
+        """Tells if there is a file for the ticket.
+        """
+
+    def new_ticket(self) -> str:
+        """Generates a new and unique ticket.
+        """
+        return str(uuid.uuid4())
+
+    @staticmethod
+    def file_iterator(file_: BinaryIO, chunk: int = 65536) -> Iterator[bytes]:
+        return iter(lambda: file_.read(chunk), b'')
+
     def store(
             self,
             data: BinaryIO | Iterable[bytes],
             ticket: str | None = None,
-            **metadata
+            metadata: Mapping[str, Any] | None = None
     ) -> FileInfo:
-        """Stores the given data and metadata under a given ticket
-        or generates a brand new one.
+        """Stores the data under the given ticket, or under a new one.
+        The metadata are only returned: keeping them is up to the caller.
         """
+        if ticket is None:
+            ticket = self.new_ticket()
+        if hasattr(data, 'read'):
+            data = self.file_iterator(data)
+        size = 0
+        fhash = self.checksum_algorithm.value()
 
-    @abstractmethod
-    def stream(self, ticket: str) -> Iterator[bytes]:
-        """Returns a bytes iterator from a resolved ticket.
-        It ticket cannot be resolved, an error is raised.
-        """
+        def measure():
+            nonlocal size
+            for block in data:
+                size += len(block)
+                fhash.update(block)
+                yield block
 
-    @abstractmethod
-    def delete(self, ticket: str) -> bool:
-        """Deletes the data and metadata stored under the given ticket.
+        self.write(ticket, measure())
+        return FileInfo(
+            ticket=ticket,
+            namespace=self.namespace,
+            size=size,
+            checksums={fhash.name: fhash.hexdigest()},
+            metadata=dict(metadata or {}),
+        )
+
+    def stream(self, ticket: str, chunk: int = 65536) -> Iterator[bytes]:
+        """Iterates over the content of a file, and closes it at the end.
+        An unknown ticket is an error at once, not at the first block.
         """
+        def read():
+            with file_:
+                yield from self.file_iterator(file_, chunk)
+
+        file_ = self.open(ticket)
+        return read()

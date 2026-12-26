@@ -5,7 +5,7 @@ from typing import Iterator
 from unittest import mock
 
 import pytest
-from ticketed_filestore.meta import FileInfo, FileMetadata
+from ticketed_filestore.meta import FileInfo
 from ticketed_filestore.fs import BushyStorage
 from unittest import mock
 
@@ -15,7 +15,7 @@ def mock_uuid():
 
 
 @mock.patch('uuid.uuid4', mock_uuid)
-def test_fs_bushy_ticket(tmp_path):
+def test_fs_bushy_new_ticket(tmp_path):
     storage = BushyStorage('bushy', tmp_path)
     ticket = storage.new_ticket()
     assert ticket == '12345678-1234-5678-1234-567812345678'
@@ -27,9 +27,9 @@ def test_fs_bushy_ticket(tmp_path):
     ticket = storage.new_ticket()
     path = storage.to_uri(ticket)
     assert path == (
-        tmp_path / '1234' / '5678' / '1234-5678-1234-567812345678')
+        tmp_path / 'bushy' / '1234' / '5678' / '1234-5678-1234-567812345678')
 
-    with pytest.raises(ValueError) as exc:
+    with pytest.raises(FileNotFoundError) as exc:
         storage.to_uri('random ticket')
     assert str(exc.value) == 'Invalid ticket format.'
 
@@ -38,14 +38,17 @@ def test_fs_bushy_ticket(tmp_path):
 def test_fs_bushy_store(test_file, tmp_path):
     storage = BushyStorage('bushy', tmp_path)
     storage_info = storage.store(test_file)
-    isinstance(storage_info, FileInfo)
+    assert isinstance(storage_info, FileInfo)
 
-    assert storage_info.metadata == FileMetadata(
+    assert storage_info == FileInfo(
+        ticket='12345678-1234-5678-1234-567812345678',
         namespace='bushy',
         size=28,
         checksums={
-            'md5': '53195454e1210adae36ecb34453a1f5a'
+            'sha256':
+            '18e9b7c9c1be46b1c62938b11b02f513a4d507630c4aee744799df83e0a94ba6'
         },
+        metadata={},
     )
 
 
@@ -53,14 +56,15 @@ def test_fs_bushy_store(test_file, tmp_path):
 def test_fs_bushy_store_metadata(test_file, tmp_path):
     storage = BushyStorage('bushy', tmp_path)
     storage_info = storage.store(
-        test_file, filename="test.jpg", owner="admin")
-    assert storage_info.metadata == FileMetadata(
+        test_file, metadata={"filename": "test.jpg", "owner": "admin"})
+    assert storage_info == FileInfo(
+        ticket='12345678-1234-5678-1234-567812345678',
         namespace='bushy',
         size=28,
-        filename='test.jpg',
-        owner='admin',
+        metadata={'filename': 'test.jpg', 'owner': 'admin'},
         checksums={
-            'md5': '53195454e1210adae36ecb34453a1f5a'
+            'sha256':
+            '18e9b7c9c1be46b1c62938b11b02f513a4d507630c4aee744799df83e0a94ba6'
         },
     )
 
@@ -84,11 +88,10 @@ def test_fs_bushy_delete(test_file, tmp_path):
 
 
 def test_fs_bushy_checksum(test_file, tmp_path):
-    storage = BushyStorage('bushy', tmp_path, algorithm="sha256")
+    storage = BushyStorage('bushy', tmp_path, algorithm="md5")
     storage_info = storage.store(test_file)
-    assert storage_info.metadata['checksums'] == {
-        'sha256':
-        '18e9b7c9c1be46b1c62938b11b02f513a4d507630c4aee744799df83e0a94ba6'
+    assert storage_info.checksums == {
+        'md5': '53195454e1210adae36ecb34453a1f5a'
     }
     with pytest.raises(LookupError) as exc:
         BushyStorage('bushy', tmp_path, algorithm="pouet")

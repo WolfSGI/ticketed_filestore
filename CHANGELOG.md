@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.1 (unreleased)
+
+First release:
+
+- `FlatStorage` and `BushyStorage` store files in a directory, `MemoryStorage`
+  in memory, and `S3Storage` in a bucket of Amazon S3 or MinIO, with the extra
+  `s3`. Each has a namespace, that keeps its files apart.
+- `store` returns a `FileInfo`: the ticket, the namespace, the size, the checksum
+  of what was written, and the metadata of the application.
+- `open` returns a file, `stream` an iterator.
+- `delete` and `in` work from the ticket too. On the disk and in a bucket, only
+  the UUIDs are accepted.
