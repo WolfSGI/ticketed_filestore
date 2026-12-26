@@ -1,4 +1,4 @@
-import json
+import orjson
 from typing import Any
 from .meta import Storage
 
@@ -13,12 +13,12 @@ class JSONInfos:
         self.storage = storage
 
     def __setitem__(self, ticket: str, info: dict[str, Any]) -> None:
-        content = json.dumps(info, ensure_ascii=False, indent=2)
-        self.storage.store([content.encode()], ticket)
+        content = orjson.dumps(info, option=orjson.OPT_INDENT_2)
+        self.storage.store([content], ticket)
 
     def __getitem__(self, ticket: str) -> dict[str, Any]:
         with self.storage.open(ticket) as file:
-            return json.load(file)
+            return orjson.loads(file.read())
 
     def __delitem__(self, ticket: str) -> None:
         self.storage.delete(ticket)

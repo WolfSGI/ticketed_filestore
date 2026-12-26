@@ -28,11 +28,15 @@ Repository = "https://github.com/WolfSGI/ticketed_filestore"
 Changelog = "https://github.com/WolfSGI/ticketed_filestore/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
+json = [
+    "orjson",
+]
 s3 = [
     "obstore >= 0.12",
 ]
 test = [
     "obstore >= 0.12",
+    "orjson",
     "pytest",
 ]
 

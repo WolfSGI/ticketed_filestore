@@ -61,7 +61,9 @@ assert info.metadata == {"filename": "a.txt"}
 
 **Only the data is stored**, unless the storage has `infos`: anything that is
 used like a dict. `info` then gives the `FileInfo` again. `JSONInfos` writes
-them as JSON files, in another storage:
+them as JSON files, in another storage. It needs
+`pip install ticketed_filestore[json]`, that installs
+[orjson](https://github.com/ijl/orjson):
 
 ```python
 from ticketed_filestore.infos import JSONInfos
@@ -83,8 +85,9 @@ uploads/infos/invoices/7583/92ce/8e80-4b9e-9bd0-3bb9bb400611
 
 - **Don't use the same directory for both**: the information would have the
   tickets of the files.
-- The metadata must then be valid JSON: otherwise nothing is stored. A tuple is
-  given back as a list.
+- `JSONInfos` accepts the metadata that orjson can write: otherwise, nothing is
+  stored. What JSON doesn't have is not converted back: a date is given back as
+  a string, in the ISO 8601 format, and a tuple as a list.
 - The names of the files are often personal data: they can be read there.
 
 The checksum is a SHA-256 by default. The other algorithms of `hashlib` are

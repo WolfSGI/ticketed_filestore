@@ -1,5 +1,5 @@
 import shelve
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 from obstore.store import MemoryStore
@@ -64,7 +64,7 @@ def test_metadata_that_is_not_json(tmp_path):
     storage = BushyStorage('test', tmp_path / 'data', infos=JSONInfos(
         BushyStorage('test', tmp_path / 'infos')))
     with pytest.raises(TypeError):
-        storage.store([b'data'], TICKET, {'date': date(2026, 12, 26)})
+        storage.store([b'data'], TICKET, {'owner': object()})
     assert TICKET not in storage
     assert TICKET not in storage.infos
     storage.store([b'data'], TICKET)
@@ -109,3 +109,24 @@ def test_two_trees(cls, tmp_path):
     storages[0].delete(TICKET)
     assert all(TICKET in storage for storage in storages[1:])
     assert all(TICKET in storage.infos for storage in storages[1:])
+
+
+def test_dates(tmp_path):
+    """They are written, but JSON doesn't tell that they are dates."""
+    storage = BushyStorage('test', tmp_path / 'data', infos=JSONInfos(
+        BushyStorage('test', tmp_path / 'infos')))
+    info = storage.store([b'data'], metadata={
+        'day': date(2026, 12, 26),
+        'sent': datetime(2026, 12, 26, 20, 15, tzinfo=timezone.utc),
+    })
+    assert storage.info(info.ticket).metadata == {
+        'day': '2026-12-26',
+        'sent': '2026-12-26T20:15:00+00:00',
+    }
+
+
+def test_readable_by_hand():
+    files = MemoryStorage('test')
+    JSONInfos(files)[TICKET] = {'metadata': {'filename': 'déjà vu.txt'}}
+    assert b''.join(files.stream(TICKET)).decode() == (
+        '{\n  "metadata": {\n    "filename": "déjà vu.txt"\n  }\n}')
