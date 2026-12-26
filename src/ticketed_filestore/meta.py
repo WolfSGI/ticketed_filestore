@@ -3,7 +3,8 @@ import hashlib
 import re
 import uuid
 from abc import ABC, abstractmethod
-from typing import Any, BinaryIO, Iterable, Iterator, Mapping, NamedTuple
+from typing import (
+    Any, BinaryIO, Iterable, Iterator, Mapping, MutableMapping, NamedTuple)
 
 
 ChecksumAlgorithm = enum.Enum(
@@ -39,13 +40,23 @@ class Storage(ABC):
 
     The namespace keeps apart the files of several storages, that are in the
     same place.
+
+    `infos` keeps what `store` returns, by ticket: a dict, a database that is
+    used like one, or a `JSONInfos`. Without it, this is up to the caller.
     """
 
     namespace: str
     checksum_algorithm: ChecksumAlgorithm
 
-    def __init__(self, namespace: str, algorithm: str = 'sha256'):
+    def __init__(
+            self, namespace: str, algorithm: str = 'sha256',
+            infos: MutableMapping[str, dict[str, Any]] | None = None
+    ):
+        # It becomes a part of a path, and may come from a visitor.
+        if namespace in ('', '.', '..') or set(namespace) & set('/\\'):
+            raise ValueError(f'Invalid namespace: `{namespace}`.')
         self.namespace = namespace
+        self.infos = infos
         try:
             self.checksum_algorithm = ChecksumAlgorithm[algorithm]
         except KeyError:
@@ -65,8 +76,8 @@ class Storage(ABC):
         """
 
     @abstractmethod
-    def delete(self, ticket: str) -> None:
-        """Deletes a file.
+    def remove(self, ticket: str) -> None:
+        """Removes a file, but not its information: see `delete`.
         If the ticket is unknown, a FileNotFoundError is raised.
         """
 
@@ -91,7 +102,7 @@ class Storage(ABC):
             metadata: Mapping[str, Any] | None = None
     ) -> FileInfo:
         """Stores the data under the given ticket, or under a new one.
-        The metadata are only returned: keeping them is up to the caller.
+        If its information can't be kept, neither is the file.
         """
         if ticket is None:
             ticket = self.new_ticket()
@@ -108,13 +119,38 @@ class Storage(ABC):
                 yield block
 
         self.write(ticket, measure())
-        return FileInfo(
+        info = FileInfo(
             ticket=ticket,
             namespace=self.namespace,
             size=size,
             checksums={fhash.name: fhash.hexdigest()},
             metadata=dict(metadata or {}),
         )
+        if self.infos is not None:
+            try:
+                self.infos[ticket] = info._asdict()
+            except BaseException:
+                self.remove(ticket)
+                raise
+        return info
+
+    def info(self, ticket: str) -> FileInfo:
+        """Gives again what `store` returned.
+        If nothing is known, a FileNotFoundError is raised.
+        """
+        try:
+            return FileInfo(**self.infos[ticket])
+        except KeyError:
+            raise FileNotFoundError(f'Unknown file {ticket}.')
+
+    def delete(self, ticket: str) -> None:
+        """Deletes a file and its information.
+        If the ticket is unknown, a FileNotFoundError is raised.
+        """
+        # The file is the last: after a failure, `delete` can be called again.
+        if self.infos is not None and ticket in self.infos:
+            del self.infos[ticket]
+        self.remove(ticket)
 
     def stream(self, ticket: str, chunk: int = 65536) -> Iterator[bytes]:
         """Iterates over the content of a file, and closes it at the end.

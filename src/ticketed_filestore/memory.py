@@ -5,8 +5,9 @@ from .meta import Storage
 
 class MemoryStorage(Storage):
 
-    def __init__(self, namespace: str, algorithm: str = 'sha256'):
-        super().__init__(namespace, algorithm)
+    def __init__(
+            self, namespace: str, algorithm: str = 'sha256', infos=None):
+        super().__init__(namespace, algorithm, infos)
         self._store = {}
 
     def write(self, ticket: str, blocks: Iterator[bytes]) -> None:
@@ -19,7 +20,7 @@ class MemoryStorage(Storage):
             raise FileNotFoundError(f'Unknown file {ticket}.')
         return BytesIO(self._store[ticket])
 
-    def delete(self, ticket: str) -> None:
+    def remove(self, ticket: str) -> None:
         if ticket not in self._store:
             raise FileNotFoundError(f'Unknown file {ticket}.')
         del self._store[ticket]

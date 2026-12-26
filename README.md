@@ -59,8 +59,33 @@ assert list(info.checksums) == ["sha256"]
 assert info.metadata == {"filename": "a.txt"}
 ```
 
-**Only the data is stored.** The storage doesn't list its files, nor give a
-`FileInfo` again: keep it yourself, in a database for example.
+**Only the data is stored**, unless the storage has `infos`: anything that is
+used like a dict. `info` then gives the `FileInfo` again. `JSONInfos` writes
+them as JSON files, in another storage:
+
+```python
+from ticketed_filestore.infos import JSONInfos
+
+
+root = Path("uploads")
+storage = BushyStorage("invoices", root / "data", infos=JSONInfos(
+    BushyStorage("invoices", root / "infos")))
+info = storage.store([b"some data"], metadata={"filename": "a.txt"})
+assert storage.info(info.ticket) == info
+```
+
+The path is the same on both sides:
+
+```
+uploads/data/invoices/7583/92ce/8e80-4b9e-9bd0-3bb9bb400611
+uploads/infos/invoices/7583/92ce/8e80-4b9e-9bd0-3bb9bb400611
+```
+
+- **Don't use the same directory for both**: the information would have the
+  tickets of the files.
+- The metadata must then be valid JSON: otherwise nothing is stored. A tuple is
+  given back as a list.
+- The names of the files are often personal data: they can be read there.
 
 The checksum is a SHA-256 by default. The other algorithms of `hashlib` are
 chosen by name, except `shake_128` and `shake_256`:
@@ -79,8 +104,9 @@ assert list(storage.store([b"some data"]).checksums) == ["blake2b"]
 - `ticketed_filestore.memory.MemoryStorage` keeps the files in memory. It has
   no directory, and is mostly useful in tests.
 
-The first two write in a subdirectory that has the name of the namespace, and
-create it if it doesn't exist. They only accept UUIDs as tickets.
+The namespace is a single name: `/`, `\` and `..` raise a `ValueError`. The first
+two write in a subdirectory that has this name, and create it if it doesn't
+exist. They only accept UUIDs as tickets.
 
 ### Amazon S3 and MinIO
 
@@ -99,6 +125,9 @@ storage = S3Storage("invoices", bucket)
 
 For MinIO, add its address: `endpoint="https://minio.example.com"`.
 
+- For the `data` and `infos` of [the metadata](#the-metadata), use two
+  `S3Store` of the same bucket: one with `prefix="data"`, the other with
+  `prefix="infos"`.
 - The name of an object is the namespace, `/`, and the ticket.
 - `open` only asks for what is read, by blocks of 1 MB at least. `stream` is a
   single request: prefer it for a whole file.
@@ -109,6 +138,24 @@ For MinIO, add its address: `endpoint="https://minio.example.com"`.
 - If the process is killed while it stores a file, the parts that were sent stay
   in the bucket, hidden. Add a lifecycle rule to the bucket, that aborts the
   incomplete multipart uploads.
+
+## Several storages
+
+Keep them in a dict, by namespace. A `FileInfo` has the namespace and the ticket:
+this is enough to find its file.
+
+```python
+storages = {
+    name: BushyStorage(name, Path("uploads"))
+    for name in ("invoices", "pictures")
+}
+info = storages["pictures"].store([b"some data"])
+
+with storages[info.namespace].open(info.ticket) as file:
+    assert file.read() == b"some data"
+```
+
+The storages of the dict can be of different classes.
 
 ## Choosing the ticket
 
@@ -136,5 +183,5 @@ For other tickets or another layout on the disk, inherit from
 like `../name`, with a `FileNotFoundError`.
 
 To store the files elsewhere, inherit from `ticketed_filestore.meta.Storage`,
-and define `write`, `open`, `delete` and `__contains__`. `store` and `stream` are
+and define `write`, `open`, `remove` and `__contains__`. The other methods are
 written with them.

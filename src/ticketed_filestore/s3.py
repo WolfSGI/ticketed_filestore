@@ -55,9 +55,9 @@ class S3Storage(Storage):
 
     def __init__(
             self, namespace: str, bucket: ObjectStore,
-            algorithm: str = 'sha256'
+            algorithm: str = 'sha256', infos=None
     ):
-        super().__init__(namespace, algorithm)
+        super().__init__(namespace, algorithm, infos)
         self.bucket = bucket
 
     def to_uri(self, ticket: str) -> str:
@@ -86,7 +86,7 @@ class S3Storage(Storage):
         content = obstore.get(self.bucket, self.to_uri(ticket))
         return map(bytes, content.stream(min_chunk_size=chunk))
 
-    def delete(self, ticket: str) -> None:
+    def remove(self, ticket: str) -> None:
         # S3 doesn't tell that there was nothing to delete.
         if ticket not in self:
             raise FileNotFoundError(f'Unknown file {ticket}.')

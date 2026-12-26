@@ -8,6 +8,7 @@ server. The bucket must exist, and the tests leave their files in it.
 import io
 import os
 import uuid
+from pathlib import Path
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -247,3 +248,15 @@ def test_s3_reads_only_what_is_asked(monkeypatch):
         file.read(10)
         file.read(10)
     assert asked == [(50_000, 1000)]
+
+
+@pytest.mark.parametrize('name', [
+    '', '.', '..', '/', 'a/b', '../a', '/tmp', 'a\\b'])
+@pytest.mark.parametrize('make', [
+    lambda name: FlatStorage(name, Path('files')),
+    lambda name: BushyStorage(name, Path('files')),
+    lambda name: S3Storage(name, MemoryStore()),
+])
+def test_invalid_namespace(make, name):
+    with pytest.raises(ValueError):
+        make(name)

@@ -6,8 +6,11 @@ from .meta import Storage, check_ticket
 
 class FilesystemStorage(Storage):
 
-    def __init__(self, namespace: str, root: Path, algorithm: str = 'sha256'):
-        super().__init__(namespace, algorithm)
+    def __init__(
+            self, namespace: str, root: Path, algorithm: str = 'sha256',
+            infos=None
+    ):
+        super().__init__(namespace, algorithm, infos)
         self.root = root
 
     @abstractmethod
@@ -31,7 +34,7 @@ class FilesystemStorage(Storage):
     def open(self, ticket: str) -> BinaryIO:
         return self.to_uri(ticket).open('rb')
 
-    def delete(self, ticket: str) -> None:
+    def remove(self, ticket: str) -> None:
         self.to_uri(ticket).unlink()
 
     def __contains__(self, ticket: str) -> bool:
