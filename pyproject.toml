@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ticketed_filestore"
-version = "0.1"
-description = "Store files under a ticket, on the disk, in memory or on S3"
+version = "0.2"
+description = "Store files under a ticket, on the disk, in memory, in Redis or on S3"
 readme = "README.md"
 license = "MIT"
 authors = [
@@ -31,10 +31,14 @@ Changelog = "https://github.com/WolfSGI/ticketed_filestore/blob/main/CHANGELOG.m
 json = [
     "orjson",
 ]
+redis = [
+    "redis",
+]
 s3 = [
     "obstore >= 0.12",
 ]
 test = [
+    "fakeredis",
     "obstore >= 0.12",
     "orjson",
     "pytest",

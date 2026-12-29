@@ -13,10 +13,13 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
+from fakeredis import FakeServer, FakeStrictRedis
 from obstore.store import MemoryStore, S3Store
 from ticketed_filestore.fs import BushyStorage, FlatStorage
+from ticketed_filestore.infos import JSONInfos
 from ticketed_filestore.memory import MemoryStorage
 from ticketed_filestore.meta import ChecksumAlgorithm
+from ticketed_filestore.redis import RedisStorage
 from ticketed_filestore.s3 import S3Storage
 
 
@@ -24,12 +27,14 @@ TICKET = '12345678-1234-4678-9234-567812345678'
 NEIGHBOUR = '12345678-ffff-4fff-9fff-ffffffffffff'
 
 
-@pytest.fixture(params=['flat', 'bushy', 'memory', 's3', 'bucket'])
+@pytest.fixture(params=['flat', 'bushy', 'memory', 's3', 'bucket', 'redis'])
 def storage(request, tmp_path):
     if request.param == 'flat':
         return FlatStorage('test', tmp_path / 'files')
     if request.param == 'bushy':
         return BushyStorage('test', tmp_path / 'files')
+    if request.param == 'redis':
+        return RedisStorage('test', FakeStrictRedis(server=FakeServer()))
     if request.param == 's3':
         return S3Storage('test', MemoryStore())
     if request.param == 'bucket':
@@ -334,3 +339,30 @@ def test_copy(storage):
     with storage.open(second) as file:
         third = storage.store(file).ticket
     assert read(storage, third) == content
+
+
+def test_redis():
+    redis = FakeStrictRedis(server=FakeServer())
+    storage = RedisStorage('a', redis, ttl=60, infos=JSONInfos(
+        RedisStorage('a', redis, ttl=60, prefix='infos')))
+    info = storage.store([b'data'], metadata={'name': 'f'})
+    for other in ('a:b', '*', 'ab', '[a]'):
+        RedisStorage(other, redis).store([b'data'])
+    assert list(storage) == [info.ticket] == list(storage.infos)
+    assert len(list(RedisStorage('*', redis))) == 1
+    assert storage.info(info.ticket) == info
+    assert 0 < redis.ttl(storage.to_uri(info.ticket)) <= 60
+    storage.delete(info.ticket)
+    assert list(storage) == list(storage.infos) == []
+
+
+@pytest.mark.parametrize('storage', ['redis'], indirect=True)
+def test_simultaneous_writes_in_redis(storage):
+    """The first one that is complete stays."""
+    def blocks():
+        yield b'first'
+        storage.store([b'second'], ticket=TICKET)
+
+    with pytest.raises(FileExistsError):
+        storage.store(blocks(), ticket=TICKET)
+    assert read(storage, TICKET) == b'second'

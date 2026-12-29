@@ -4,7 +4,8 @@ import re
 import uuid
 from abc import ABC, abstractmethod
 from typing import (
-    Any, BinaryIO, Iterable, Iterator, Mapping, MutableMapping, NamedTuple)
+    Any, BinaryIO, Iterable, Iterator, Mapping, MutableMapping, NamedTuple,
+    Protocol)
 
 
 ChecksumAlgorithm = enum.Enum(
@@ -19,12 +20,27 @@ UUID = re.compile(
     "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
 
 
-def check_ticket(ticket: str) -> None:
-    """Refuses what is not a UUID: a ticket becomes a path, and may come from
-    a visitor. As nothing can be stored under it, it is an unknown ticket.
-    """
-    if not UUID.fullmatch(ticket):
-        raise FileNotFoundError('Invalid ticket format.')
+class TicketFormat(Protocol):
+
+    def generate(self) -> str:
+        """Makes a new and unique ticket."""
+
+    def verify(self, ticket: str) -> bool:
+        """Tells if this can be a ticket. It may come from a visitor."""
+
+
+class UUIDFormat:
+
+    def generate(self) -> str:
+        return str(uuid.uuid4())
+
+    def verify(self, ticket: str) -> bool:
+        return UUID.fullmatch(ticket) is not None
+
+
+def is_name(text: str) -> bool:
+    """Tells if this is a single part of a path."""
+    return text not in ('', '.', '..') and not set(text) & set('/\\\0')
 
 
 class FileInfo(NamedTuple):
@@ -50,13 +66,15 @@ class Storage(ABC):
 
     def __init__(
             self, namespace: str, algorithm: str = 'sha256',
-            infos: MutableMapping[str, dict[str, Any]] | None = None
+            infos: MutableMapping[str, dict[str, Any]] | None = None,
+            ticket_format: TicketFormat = UUIDFormat()
     ):
         # It becomes a part of a path, and may come from a visitor.
-        if namespace in ('', '.', '..') or set(namespace) & set('/\\'):
+        if not is_name(namespace):
             raise ValueError(f'Invalid namespace: `{namespace}`.')
         self.namespace = namespace
         self.infos = infos
+        self.ticket_format = ticket_format
         try:
             self.checksum_algorithm = ChecksumAlgorithm[algorithm]
         except KeyError:
@@ -95,7 +113,18 @@ class Storage(ABC):
     def new_ticket(self) -> str:
         """Generates a new and unique ticket.
         """
-        return str(uuid.uuid4())
+        return self.ticket_format.generate()
+
+    def is_valid(self, ticket: str) -> bool:
+        """The format accepts the ticket, and so does the storage.
+        """
+        return self.ticket_format.verify(ticket)
+
+    def check_ticket(self, ticket: str) -> None:
+        """Nothing can be stored under an invalid ticket: it is unknown.
+        """
+        if not self.is_valid(ticket):
+            raise FileNotFoundError('Invalid ticket format.')
 
     @staticmethod
     def file_iterator(file_: BinaryIO, chunk: int = 65536) -> Iterator[bytes]:

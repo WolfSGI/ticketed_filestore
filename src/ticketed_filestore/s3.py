@@ -2,7 +2,7 @@ import io
 import obstore
 from obstore.store import ObjectStore
 from typing import BinaryIO, Iterator
-from .meta import UUID, Storage, check_ticket
+from .meta import Storage, UUIDFormat, is_name
 
 
 class S3File(io.RawIOBase):
@@ -55,17 +55,22 @@ class S3Storage(Storage):
 
     def __init__(
             self, namespace: str, bucket: ObjectStore,
-            algorithm: str = 'sha256', infos=None
+            algorithm: str = 'sha256', infos=None,
+            ticket_format=UUIDFormat()
     ):
-        super().__init__(namespace, algorithm, infos)
+        super().__init__(namespace, algorithm, infos, ticket_format)
         self.bucket = bucket
 
     def to_uri(self, ticket: str) -> str:
         """Resolves a ticket into the name of its object.
         If the ticket is malformed, a FileNotFoundError is raised.
         """
-        check_ticket(ticket)
+        self.check_ticket(ticket)
         return f'{self.namespace}/{ticket}'
+
+    def is_valid(self, ticket: str) -> bool:
+        return super().is_valid(ticket) and all(
+            map(is_name, ticket.split('/')))
 
     def write(self, ticket: str, blocks: Iterator[bytes]) -> None:
         uri = self.to_uri(ticket)
@@ -108,5 +113,5 @@ class S3Storage(Storage):
         for objects in obstore.list(self.bucket, prefix):
             for item in objects:
                 ticket = item['path'].removeprefix(prefix)
-                if UUID.fullmatch(ticket):
+                if self.is_valid(ticket):
                     yield ticket
