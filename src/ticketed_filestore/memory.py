@@ -1,13 +1,15 @@
 from io import BytesIO
 from typing import BinaryIO, Iterator
-from .meta import Storage
+from .meta import Storage, UUIDFormat
 
 
 class MemoryStorage(Storage):
 
     def __init__(
-            self, namespace: str, algorithm: str = 'sha256', infos=None):
-        super().__init__(namespace, algorithm, infos)
+            self, namespace: str, algorithm: str = 'sha256', infos=None,
+            ticket_format=UUIDFormat()
+    ):
+        super().__init__(namespace, algorithm, infos, ticket_format)
         self._store = {}
 
     def write(self, ticket: str, blocks: Iterator[bytes]) -> None:

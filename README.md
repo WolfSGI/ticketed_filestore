@@ -7,7 +7,7 @@ Each storage has a name, its namespace: an application can have one for the
 invoices and another for the pictures, in the same place. No external service is
 needed: the files are on the disk. The code that uses a storage only knows its
 tickets, not where the files are: they can go [to Amazon S3 or
-MinIO](#amazon-s3-and-minio) instead.
+MinIO](#amazon-s3-and-minio), or [to Redis](#redis) instead.
 
 ```
 pip install ticketed_filestore
@@ -136,7 +136,7 @@ assert set(storage) == set(storage.infos)
 
 The namespace is a single name: `/`, `\` and `..` raise a `ValueError`. The first
 two write in a subdirectory that has this name, and create it if it doesn't
-exist. They only accept UUIDs as tickets.
+exist.
 
 ### Amazon S3 and MinIO
 
@@ -158,7 +158,8 @@ For MinIO, add its address: `endpoint="https://minio.example.com"`.
 - For the `data` and `infos` of [the metadata](#the-metadata), use two
   `S3Store` of the same bucket: one with `prefix="data"`, the other with
   `prefix="infos"`.
-- The name of an object is the namespace, `/`, and the ticket.
+- The name of an object is the namespace, `/`, and the ticket, that can contain
+  other `/` with [another format](#the-format-of-the-tickets).
 - `open` only asks for what is read, by blocks of 1 MB at least. `stream` is a
   single request: prefer it for a whole file.
 - `store` sends the file by parts, without keeping it in memory or on the disk.
@@ -168,6 +169,29 @@ For MinIO, add its address: `endpoint="https://minio.example.com"`.
 - If the process is killed while it stores a file, the parts that were sent stay
   in the bucket, hidden. Add a lifecycle rule to the bucket, that aborts the
   incomplete multipart uploads.
+
+### Redis
+
+`RedisStorage` needs `pip install ticketed_filestore[redis]`. Its files expire
+after `ttl` seconds: it suits those that are only needed for a while, such as the
+uploads of a form that is not submitted yet.
+
+```
+from redis import Redis
+from ticketed_filestore.redis import RedisStorage
+
+redis = Redis()
+storage = RedisStorage("uploads", redis, ttl=1800, infos=JSONInfos(
+    RedisStorage("uploads", redis, ttl=1800, prefix="infos")))
+```
+
+- Without `ttl`, the files stay.
+- A file is in the memory of Redis, and is read or written as a whole: keep it for
+  small files.
+- The name of a key is the prefix, which is `data` by default, the namespace and
+  the ticket, separated by `:`.
+- Redis has to give bytes: don't use `decode_responses=True`.
+- To iterate over the tickets, Redis goes through all its keys.
 
 ## Several storages
 
@@ -205,12 +229,51 @@ except FileExistsError:
 assert b"".join(storage.stream(ticket)) == b"first"
 ```
 
+## The format of the tickets
+
+`ticket_format` makes the tickets of a storage and recognizes them. It is a
+`UUIDFormat`, unless you give an object with these two methods:
+
+```python
+import secrets
+from ticketed_filestore.fs import FlatStorage
+
+
+class ShortFormat:
+
+    def generate(self):
+        return secrets.token_hex(8)
+
+    def verify(self, ticket):
+        return len(ticket) == 16 and ticket.isalnum()
+
+
+storage = FlatStorage("short", Path("uploads"), ticket_format=ShortFormat())
+ticket = storage.store([b"some data"]).ticket
+assert len(ticket) == 16
+assert list(storage) == [ticket]
+```
+
+A ticket that `verify` refuses is unknown: nothing is read or stored under it. The
+storages of `infos` need the same format.
+
+Whatever the format is, a ticket never leads outside its namespace:
+
+- `FlatStorage` and `BushyStorage` refuse `/`, `\`, `:`, and an end in `.part`.
+  `BushyStorage` also needs a `-` in the ninth place, as in a UUID.
+- `S3Storage` accepts `/`, but neither `..` nor an empty part.
+- `RedisStorage` refuses `:`.
+- `MemoryStorage` has no path: it accepts any ticket, without `verify`.
+
+**Don't use the name of a file sent by a visitor as its ticket**: two visitors
+can send the same name. Keep it in the `metadata`.
+
 ## Writing a storage
 
-For other tickets or another layout on the disk, inherit from
-`ticketed_filestore.fs.FilesystemStorage`, and define `new_ticket`, `to_uri` and
-`__iter__`, that finds the tickets from the paths. **`to_uri` must refuse the tickets that lead outside the directory**,
-like `../name`, with a `FileNotFoundError`.
+For another layout on the disk, inherit from
+`ticketed_filestore.fs.FilesystemStorage`, and define `to_uri` and `__iter__`,
+that finds the tickets from the paths. **`to_uri` must call `check_ticket`**: it
+raises a `FileNotFoundError` for a ticket such as `../name`.
 
 To store the files elsewhere, inherit from `ticketed_filestore.meta.Storage`,
 and define `write`, `open`, `remove`, `__contains__` and `__iter__`. The other

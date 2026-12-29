@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2 (unreleased)
+
+- Added `RedisStorage`, whose files can expire, with the extra `redis`.
+- The tickets can be something else than UUIDs: a storage has a `ticket_format`,
+  with `generate` and `verify`. `UUIDFormat` is the default one.
+- `check_ticket` is a method of the storages.
+
 ## 0.1 (2026-12-26)
 
 First release:
